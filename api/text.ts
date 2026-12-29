@@ -1,7 +1,10 @@
 import { getProvider, MAX_TEXT_CHARS } from './_lib/config.js';
 import { json, problem, rateLimit, upstreamProblem } from './_lib/http.js';
+import { MyMemoryError, translateWithMyMemory } from './_lib/mymemory.js';
 
 type Action = 'translate' | 'refine';
+
+export const FREE_TRANSLATION_LABEL = 'MyMemory (free public service)';
 
 const STYLE_GUIDE: Record<string, string> = {
   email: 'a clear, friendly professional email body',
@@ -30,14 +33,13 @@ function systemPrompt(action: Action, target: string, style: string) {
   ].join(' ');
 }
 
-/** POST /api/text  { action: 'translate' | 'refine', text, target?, style? } */
+/** POST /api/text  { action: 'translate' | 'refine', text, target?, targetCode?, source?, style? } */
 export async function POST(request: Request) {
   const provider = getProvider();
-  if (!provider) return problem('text-unavailable', 'No AI text provider is configured on this server.', 503);
   const limited = rateLimit(request, 40);
   if (limited) return limited;
 
-  let body: { action?: string; text?: string; target?: string; style?: string };
+  let body: { action?: string; text?: string; target?: string; targetCode?: string; source?: string; style?: string };
   try {
     body = await request.json();
   } catch {
@@ -49,6 +51,24 @@ export async function POST(request: Request) {
   if (text.length > MAX_TEXT_CHARS) return problem('too-long', `Text must be under ${MAX_TEXT_CHARS} characters.`, 413);
   const target = (body.target || 'English').slice(0, 60);
   const style = (body.style || 'casual').slice(0, 20);
+
+  if (!provider) {
+    if (action !== 'translate') return problem('text-unavailable', 'No AI text provider is configured on this server.', 503);
+    // Keyless fallback: MyMemory needs explicit ISO 639-1 codes.
+    const source = (body.source || '').toLowerCase();
+    const targetCode = (body.targetCode || '').toLowerCase();
+    if (!/^[a-z]{2,3}$/.test(source) || !/^[a-z]{2,3}$/.test(targetCode)) {
+      return problem('bad-request', 'Source and target language codes are required.', 400);
+    }
+    if (text.length > 4000) return problem('too-long', 'The free translation service handles up to 4,000 characters at a time.', 413);
+    try {
+      const output = await translateWithMyMemory(text, source, targetCode);
+      return json({ text: output, action, provider: FREE_TRANSLATION_LABEL, model: 'mymemory' });
+    } catch (err) {
+      if (err instanceof MyMemoryError && err.kind === 'quota') return problem('rate-limited', err.message, 429);
+      return problem('provider-error', err instanceof Error ? err.message : 'Translation failed.', 502);
+    }
+  }
 
   let upstream: Response;
   try {

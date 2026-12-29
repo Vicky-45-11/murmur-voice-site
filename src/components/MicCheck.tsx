@@ -100,6 +100,11 @@ export default function MicCheck({ mic, lang, engineLabel, recordingStatus, onCl
           tone={server?.transcription.available ? 'ok' : 'warn'}
         />
         <Row
+          label="Translation service"
+          value={!server ? 'Checking…' : server.translation.available ? server.translation.provider : 'Unavailable'}
+          tone={server?.translation.available ? 'ok' : 'warn'}
+        />
+        <Row
           label="On-device translation"
           value={translator === 'checking' ? 'Checking…' : translator === 'unavailable' ? 'Not available (needs desktop Chrome 138+)' : `Available (${translator})`}
           tone={translator === 'unavailable' ? 'warn' : translator === 'checking' ? undefined : 'ok'}
