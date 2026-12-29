@@ -478,7 +478,7 @@ export default function LiveDemo() {
   const engineLabel = engine === 'browser' ? 'Live: browser speech service' : `High accuracy: ${server?.transcription.provider ?? 'server'}`;
   const recordingStatus = engine === 'browser' ? speech.phase : recorder.phase;
   const routeLabel = (route: TranslationRoute | null) =>
-    route === 'on-device' ? 'on your device (Chrome built-in AI)' : route === 'server' ? `by ${server?.text.provider ?? 'the server'}` : '';
+    route === 'on-device' ? 'on your device (Chrome built-in AI)' : route === 'server' ? `by ${server?.translation.provider ?? 'the server'}` : '';
 
   return (
     <section className="section demo-section" id="demo" aria-labelledby="demo-title">
@@ -750,8 +750,7 @@ export default function LiveDemo() {
                 <IssuePanel issue={translateIssue} onAction={() => runTranslate()} />
               ) : routeInfo === 'none' ? (
                 <p className="translation-note">
-                  Translation isn’t available here: this browser has no on-device translator (desktop Chrome 138+ has one) and
-                  this deployment has no AI text provider configured.
+                  Translation can’t reach a service right now. Check your connection and reload the page.
                 </p>
               ) : (
                 <div className="output translation-output" aria-labelledby="translation-label" aria-live="polite">
@@ -760,6 +759,8 @@ export default function LiveDemo() {
                   ) : (
                     <span className="placeholder">
                       Press Translate. {routeInfo ? `It will be translated ${routeLabel(routeInfo)}.` : ''} After that it keeps up as you dictate.
+                      {routeInfo === 'server' && server?.translation.keyless &&
+                        ' Only the written text is sent to MyMemory for translation, never your audio, and only after you press Translate.'}
                     </span>
                   )}
                 </div>

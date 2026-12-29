@@ -5,6 +5,8 @@ export interface ServerStatus {
   reachable: boolean;
   transcription: { available: boolean; provider?: string; model?: string; maxBytes?: number; translateToEnglish?: boolean };
   text: { available: boolean; provider?: string; model?: string };
+  /** Text translation; works without a key through a free public service. */
+  translation: { available: boolean; provider?: string; keyless?: boolean };
 }
 
 export interface TranscriptSegment {
@@ -22,7 +24,7 @@ export interface Transcript {
   elapsedMs: number;
 }
 
-const OFFLINE: ServerStatus = { reachable: false, transcription: { available: false }, text: { available: false } };
+const OFFLINE: ServerStatus = { reachable: false, transcription: { available: false }, text: { available: false }, translation: { available: false } };
 let statusPromise: Promise<ServerStatus> | null = null;
 
 export function getServerStatus(force = false): Promise<ServerStatus> {
@@ -31,7 +33,7 @@ export function getServerStatus(force = false): Promise<ServerStatus> {
       .then(async (res) => {
         if (!res.ok || !res.headers.get('content-type')?.includes('json')) return OFFLINE;
         const body = (await res.json()) as Omit<ServerStatus, 'reachable'>;
-        return { reachable: true, ...body };
+        return { reachable: true, ...body, translation: body.translation ?? { available: false } };
       })
       .catch(() => OFFLINE);
   }
@@ -56,6 +58,7 @@ async function toServerError(res: Response): Promise<ServerError> {
   }
   if (res.status === 404) return new ServerError(issue('transcription-unavailable', { message: 'This deployment has no server routes, so the high-accuracy engine is off.' }), 'no-server');
   if (code === 'rate-limited') return new ServerError(issue('rate-limited'), code);
+  if (code === 'rate-limited' && message) return new ServerError(issue('rate-limited', { message: `${message} Try again later.` }), code);
   if (code === 'transcription-unavailable' || code === 'text-unavailable') return new ServerError(issue('transcription-unavailable'), code);
   if (code === 'file-too-large') return new ServerError(issue('file-too-large'), code);
   return new ServerError(issue('transcription-failed', message ? { message: `${message} Your audio is kept, so you can try again.` } : undefined), code);
@@ -85,7 +88,14 @@ export async function transcribeAudio(
   return (await res.json()) as Transcript;
 }
 
-export async function processText(body: { action: 'translate' | 'refine'; text: string; target?: string; style?: string }) {
+export async function processText(body: {
+  action: 'translate' | 'refine';
+  text: string;
+  target?: string;
+  targetCode?: string;
+  source?: string;
+  style?: string;
+}) {
   let res: Response;
   try {
     res = await fetch('/api/text', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

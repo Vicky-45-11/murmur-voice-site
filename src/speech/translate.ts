@@ -59,7 +59,7 @@ export async function onDeviceAvailability(source: string, target: string): Prom
 /** Which route a translation would take, without starting it. */
 export async function translationRoute(source: string, target: string): Promise<TranslationRoute> {
   if ((await onDeviceAvailability(source, target)) !== 'unavailable') return 'on-device';
-  return (await getServerStatus()).text.available ? 'server' : 'none';
+  return (await getServerStatus()).translation.available ? 'server' : 'none';
 }
 
 const translators = new Map<string, Promise<TranslatorInstance>>();
@@ -93,11 +93,11 @@ export async function translate(
     try {
       return { text: await (await instance).translate(text), route: 'on-device' };
     } catch (err) {
-      if (!(await getServerStatus()).text.available) throw err;
+      if (!(await getServerStatus()).translation.available) throw err;
     }
   }
   const label = TARGET_LABEL[target] ?? target;
-  const result = await processText({ action: 'translate', text, target: label });
+  const result = await processText({ action: 'translate', text, target: label, targetCode: target, source: from });
   return { text: result.text, route: 'server' };
 }
 
