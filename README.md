@@ -12,7 +12,7 @@ Murmur is an interactive concept website for a fictional voice-dictation app. Ex
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-5-646CFF?style=for-the-badge&logo=vite&logoColor=white)
 ![Node](https://img.shields.io/badge/Node.js-18%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
-![Backend](https://img.shields.io/badge/Backend-None-orange?style=for-the-badge)
+![Backend](https://img.shields.io/badge/Backend-Optional%20(Vercel%20Functions)-orange?style=for-the-badge)
 ![Processing](https://img.shields.io/badge/Text%20Cleanup-Local%20%26%20Offline-16A34A?style=for-the-badge)
 
 [Quick Start](#-quick-start) · [Features](#-key-features) · [How It Works](#-how-it-works) · [Architecture](#-architecture) · [Limitations](#%EF%B8%8F-limitations)
@@ -80,6 +80,28 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 | `npm run lint` | Runs ESLint using the configured rules. |
 
 No API keys, environment variables, or custom application server are required by the documented setup.
+
+
+## 🎙️ Speech engines (Murmur 2.0)
+
+| Engine | How it works | Needs |
+|---|---|---|
+| **Live** | Browser Web Speech API, words as you speak. Chrome/Edge send audio to Google/Microsoft. | Chrome, Edge or Safari |
+| **High accuracy** | Records with MediaRecorder in ~45 s segments, sends each to `/api/transcribe`, which calls Whisper. Batch, not streaming. Also used for **audio upload** (long files are split in the browser). | `GROQ_API_KEY` or `OPENAI_API_KEY` on the server |
+| **Translation** | Chrome's on-device Translator when available, otherwise `/api/text` with the configured provider (handles mixed Tamil/Hindi + English). | Desktop Chrome 138+, or a server key |
+
+Without a key the site still works: the high-accuracy engine, upload and server translation show an honest “not set up” state.
+
+**Configure on Vercel:** Project → Settings → Environment Variables → add `GROQ_API_KEY` (or `OPENAI_API_KEY`), then redeploy. See [`.env.example`](.env.example). Keys stay on the server; `/api/status` reports only which features are on.
+
+**Locally:** `GROQ_API_KEY=... npm run dev` runs the `/api` routes inside the Vite dev server.
+
+Why dictation used to fail and what changed: [docs/SPEECH_DIAGNOSIS.md](docs/SPEECH_DIAGNOSIS.md).
+
+| Test | Command |
+|---|---|
+| Unit + API tests (Vitest) | `npm test` |
+| Browser checks with a fake mic | see the header of [`e2e/run.cjs`](e2e/run.cjs) |
 
 ## 🧭 Key Features
 

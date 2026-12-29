@@ -1,26 +1,43 @@
 import { useEffect, useState } from 'react';
+import { isSafari } from '../speech/support';
+import { audioConstraints } from '../speech/useMicrophone';
 
-// A live input-level reading so people can see the mic is actually picking
-// them up. Runs only while `active` is true (i.e. after the user pressed the
-// mic button) and releases the microphone as soon as it stops.
-export function useMicLevel(active: boolean) {
-  const [level, setLevel] = useState(0);
+export interface MicLevel {
+  /** 0–1 RMS level, smoothed. */
+  level: number;
+  /** Peak in the last ~2 s, so the UI can tell "silent mic" from "quiet room". */
+  recentPeak: number;
+  /** Set when the meter itself could not open the mic. */
+  error: string;
+}
+
+/**
+ * A live input-level reading so people can see the mic is actually picking
+ * them up. Runs only while `active` is true (after the user pressed a button)
+ * and releases the microphone as soon as it stops.
+ */
+export function useMicLevel(active: boolean, deviceId = '', options: { allowOnMobile?: boolean } = {}): MicLevel {
+  const [state, setState] = useState<MicLevel>({ level: 0, recentPeak: 0, error: '' });
+  const { allowOnMobile = false } = options;
 
   useEffect(() => {
     if (!active || !navigator.mediaDevices?.getUserMedia) return;
-    // Phones often can't share the mic between two listeners; skip the meter there.
-    if (window.matchMedia('(pointer: coarse)').matches) return;
-    // Safari can drop speech recognition when a second stream opens the mic.
-    if (/^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent)) return;
+    if (!allowOnMobile) {
+      // Phones often can't share the mic between speech recognition and a second listener.
+      if (window.matchMedia('(pointer: coarse)').matches) return;
+      // Safari can drop speech recognition when a second stream opens the mic.
+      if (isSafari()) return;
+    }
 
     let cancelled = false;
     let frame = 0;
     let last = 0;
     let stream: MediaStream | null = null;
     let context: AudioContext | null = null;
+    const peaks: { t: number; v: number }[] = [];
 
     navigator.mediaDevices
-      .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .getUserMedia({ audio: audioConstraints(deviceId) })
       .then((media) => {
         if (cancelled) {
           media.getTracks().forEach((track) => track.stop());
@@ -39,13 +56,25 @@ export function useMicLevel(active: boolean) {
           analyser.getByteTimeDomainData(data);
           let sum = 0;
           for (const value of data) sum += ((value - 128) / 128) ** 2;
-          const rms = Math.sqrt(sum / data.length);
-          setLevel(Math.min(1, rms * 4));
+          const level = Math.min(1, Math.sqrt(sum / data.length) * 4);
+          peaks.push({ t: time, v: level });
+          while (peaks.length && time - peaks[0].t > 2000) peaks.shift();
+          const recentPeak = peaks.reduce((max, p) => Math.max(max, p.v), 0);
+          setState({ level, recentPeak, error: '' });
         };
         frame = requestAnimationFrame(tick);
       })
-      .catch(() => {
-        // The meter is a nicety; recognition reports permission problems itself.
+      .catch((err: DOMException) => {
+        if (cancelled) return;
+        const message =
+          err?.name === 'NotAllowedError'
+            ? 'Microphone permission is blocked.'
+            : err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError'
+              ? 'That microphone isn’t available.'
+              : err?.name === 'NotReadableError'
+                ? 'The microphone is in use by another app or can’t be read.'
+                : 'The microphone couldn’t be opened.';
+        setState({ level: 0, recentPeak: 0, error: message });
       });
 
     return () => {
@@ -53,9 +82,9 @@ export function useMicLevel(active: boolean) {
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((track) => track.stop());
       context?.close().catch(() => undefined);
-      setLevel(0);
+      setState({ level: 0, recentPeak: 0, error: '' });
     };
-  }, [active]);
+  }, [active, deviceId, allowOnMobile]);
 
-  return level;
+  return state;
 }

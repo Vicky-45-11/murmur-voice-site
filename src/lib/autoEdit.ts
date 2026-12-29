@@ -84,7 +84,9 @@ function replaceEntries(text: string, entries: Entry[], protectedValues: string[
   for (const entry of entries) {
     const from = entry.from.trim();
     if (!from) continue;
-    const pattern = new RegExp(`\\b${escapeRegExp(from)}\\b`, 'gi');
+    // Unicode-aware word edges: `\b` only knows ASCII, so it never matched
+    // dictionary words written in Tamil, Hindi or other non-Latin scripts.
+    const pattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegExp(from)}(?![\\p{L}\\p{M}\\p{N}_])`, 'giu');
     out = out.replace(pattern, () => {
       hits += 1;
       protectedValues.push(entry.to);
